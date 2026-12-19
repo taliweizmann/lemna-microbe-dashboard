@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lemna Microbe Dashboard | גרפים, כיול ומשימות</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS for reading/exporting Excel/CSV in browser -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- Chart.js for interactive charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f8fafc; color: #0f172a; }
+    .tab-btn.active { background: #0f766e; color: #ffffff; border-color: #0f766e; }
+    .mode-btn.active { background: #1e293b; color: #ffffff; border-color: #1e293b; }
+    .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+    canvas { max-width: 100%; }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900">מעבדת צמח–חיידק (Lemna japonica) — לוח בקרה</h1>
+        <p class="text-xs text-slate-500">טעינת נתוני CFU.xlsx ו-TODO.xlsx, גרפים לפי SET וזמנים, מחשבון דילולים וכיול</p>
+      </div>
+      <nav class="flex flex-wrap gap-2">
+        <button class="tab-btn active px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 transition" data-tab="results">תוצאות ניסוי וגרפים</button>
+        <button class="tab-btn px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 transition" data-tab="calc">הכנות וחישוב כיול</button>
+        <button class="tab-btn px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 transition" data-tab="todo">רשימת משימות לניסוי</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6">
+
+    <!-- ==================== TAB 1: RESULTS & CHARTS ==================== -->
+    <section id="tab-results" class="space-y-5">
+      <!-- Upload & Version Bar -->
+      <div class="card p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="cursor-pointer inline-flex items-center gap-2 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
+            <span>העלאת קובץ Excel / CSV</span>
+            <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+          </label>
+          <div class="flex items-center gap-2 text-sm">
+            <span class="text-slate-600 font-medium">גרסה:</span>
+            <select id="versionSelect" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"></select>
+          </div>
+          <div class="flex items-center gap-2 text-sm">
+            <span class="text-slate-600 font-medium">גיליון:</span>
+            <select id="sheetSelect" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm bg-white"></select>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-slate-600">
+          <span id="dataStatus" class="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200">טוען נתונים...</span>
+          <button id="exportPngBtn" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-semibold transition">ייצוא PNG</button>
+          <button id="exportCsvBtn" class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg font-semibold transition">ייצוא CSV</button>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="card p-4 grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">זן חיידק (strand)</label>
+          <select id="filterStrain" multiple class="w-full border border-slate-300 rounded-lg p-1.5 text-sm h-24 bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">מקור דגימה (sample origin)</label>
+          <select id="filterOrigin" multiple class="w-full border border-slate-300 rounded-lg p-1.5 text-sm h-24 bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">זמן (TIME)</label>
+          <select id="filterTime" multiple class="w-full border border-slate-300 rounded-lg p-1.5 text-sm h-24 bg-white"></select>
+        </div>
+        <div class="flex flex-col justify-between">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">חזרה (SET)</label>
+            <select id="filterSet" multiple class="w-full border border-slate-300 rounded-lg p-1.5 text-sm h-16 bg-white"></select>
+          </div>
+          <button id="resetFiltersBtn" class="mt-2 w-full text-xs font-semibold py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition">נקה סינונים (הצג הכל)</button>
+        </div>
+      </div>
+
+      <!-- Chart Mode Buttons -->
+      <div class="flex flex-wrap gap-2">
+        <button class="mode-btn active px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 transition" data-mode="separate_set">עמודה נפרדת לכל SET (ברירת מחדל)</button>
+        <button class="mode-btn px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 transition" data-mode="median_origin">חציון לפי זן ומקור דגימה</button>
+        <button class="mode-btn px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 transition" data-mode="timeseries">דינמיקה לאורך זמן (T0 → T10 → T13)</button>
+      </div>
+
+      <!-- Main Chart Canvas -->
+      <div class="card p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 id="chartTitle" class="text-base font-bold text-slate-800">ספירות חיידקים (bact in 100 mL, סקאלה לוגריתמית) — עמודה נפרדת לכל SET</h2>
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:#66c2a5"></span> plant</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:#fc8d62"></span> exudate</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:#8da0cb"></span> onlyBact</span>
+            <span class="text-slate-400">|</span>
+            <span>T0: בהיר</span>
+            <span>T10: אלכסוני //</span>
+            <span>T13: שתי וערב xx</span>
+          </div>
+        </div>
+        <div class="relative w-full" style="height: 460px;">
+          <canvas id="mainChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Filtered Data Table -->
+      <div class="card p-4 overflow-x-auto">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-bold text-slate-800">טבלת נתונים מסוננת</h3>
+          <span id="rowCountBadge" class="text-xs text-slate-500">0 שורות</span>
+        </div>
+        <table class="w-full text-xs text-right border-collapse">
+          <thead class="bg-slate-100 text-slate-700 border-b border-slate-200">
+            <tr>
+              <th class="p-2">SET</th>
+              <th class="p-2">DATE</th>
+              <th class="p-2">TIME</th>
+              <th class="p-2">strand</th>
+              <th class="p-2">sample origin</th>
+              <th class="p-2">del:</th>
+              <th class="p-2">bact in 100ul</th>
+              <th class="p-2">bact in 100ml</th>
+            </tr>
+          </thead>
+          <tbody id="dataTableBody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: DILUTION & BACK-CALIBRATION ==================== -->
+    <section id="tab-calc" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Dilution Prep -->
+      <div class="card p-5 space-y-4">
+        <h2 class="text-lg font-bold text-slate-900">מחשבון מיהולים לזריעה (מינימום מבחנות 1:10)</h2>
+        <div class="grid grid-cols-2 gap-3 text-sm">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Del כיול נוכחי (10^x)</label>
+            <input id="calcDel" type="number" value="5" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">CFU בכיול (מתוך 100 µL)</label>
+            <input id="calcCfu" type="number" value="80" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">OD בכיול (Test OD)</label>
+            <input id="calcTestOd" type="number" step="0.01" value="0.5" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">OD נוכחי שנמדד</label>
+            <input id="calcCurrOd" type="number" step="0.01" value="0.6" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">יעד חיידקים (סה״כ בארלנמייר)</label>
+            <input id="calcTargetTotal" type="number" value="1000000" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">נפח פיפטציה מינימלי (µL)</label>
+            <input id="calcMinVol" type="number" value="20" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+        </div>
+        <button id="runDilutionBtn" class="w-full bg-teal-700 hover:bg-teal-800 text-white font-semibold py-2.5 rounded-lg transition">חשב הוראות פיפטציה</button>
+        <div id="dilutionResult" class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm space-y-2"></div>
+      </div>
+
+      <!-- Back Calibration -->
+      <div class="card p-5 space-y-4">
+        <h2 class="text-lg font-bold text-slate-900">מחשבון תיקון כיול לאחור (יעד: 100 מושבות)</h2>
+        <div class="grid grid-cols-2 gap-3 text-sm">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Del כיול קודם (10^x)</label>
+            <input id="bcOldDel" type="number" value="5" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">CFU כיול קודם (100 µL)</label>
+            <input id="bcOldCfu" type="number" value="60" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ספירת צלחת חזרה 1</label>
+            <input id="bcRep1" type="number" value="8" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ספירת צלחת חזרה 2</label>
+            <input id="bcRep2" type="number" value="12" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+        </div>
+        <button id="runBackCalBtn" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2.5 rounded-lg transition">חשב פקטור תיקון וערכים חדשים</button>
+        <div id="backCalResult" class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: EXPERIMENT TODO LIST (EXCEL-BACKED) ==================== -->
+    <section id="tab-todo" class="hidden space-y-5">
+      <!-- New Experiment & Excel Import/Export Bar -->
+      <div class="card p-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <input id="newExpName" type="text" placeholder="שם ניסוי חדש (למשל: Set 6 - Lemna)" class="border border-slate-300 rounded-lg px-3 py-2 text-sm w-56" />
+          <div class="flex items-center gap-2 text-sm">
+            <label class="text-slate-600 font-medium">תאריך יום 0:</label>
+            <input id="newExpDate" type="date" class="border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <button id="addExpBtn" class="bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">+ הוסף ניסוי</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="todoStatusBadge" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">טוען TODO.xlsx...</span>
+          <label class="cursor-pointer text-xs font-semibold px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 transition">
+            <span>העלאת TODO.xlsx</span>
+            <input id="todoFileInput" type="file" accept=".xlsx,.xls" class="hidden" />
+          </label>
+          <button id="exportTodoExcelBtn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white transition">הורד TODO.xlsx מעודכן</button>
+        </div>
+      </div>
+
+      <!-- Experiments Selector & Progress -->
+      <div class="card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2" id="expTabsContainer"></div>
+        <button id="deleteExpBtn" class="hidden text-xs font-semibold text-red-600 hover:text-red-800 border border-red-200 bg-red-50 px-3 py-1.5 rounded-lg transition">מחק ניסוי נוכחי</button>
+      </div>
+
+      <!-- Overall Progress -->
+      <div id="expOverviewCard" class="hidden card p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h2 id="activeExpTitle" class="text-lg font-bold text-slate-900"></h2>
+            <p id="activeExpDates" class="text-xs text-slate-500"></p>
+          </div>
+          <span id="activeExpPct" class="text-sm font-bold text-teal-700">0%</span>
+        </div>
+        <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+          <div id="activeExpBar" class="bg-teal-600 h-2.5 rounded-full transition-all" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Day 0 / Day 10 / Day 13 Task Cards -->
+      <div id="todoDaysGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-5"></div>
+    </section>
+
+  </main>
+
+  <script>
+    const TODO_STORAGE_KEY = 'lemna_lab_todos_excel_v1';
+
+    // Default task templates split directly into each day (NO shared "all days" section)
+    const DAY_TEMPLATES = {
+      'יום 0': [
+        'להזמין צלחות',
+        'לייבש צלחות',
+        'לרשום על צלחות',
+        'לשלוח מבחנות קטנות לאוטוקלאב',
+        'להכין מבחנות קטנות עם PBS מפולטר',
+        'להכין מבחנות 50 מ״ל עם PBS מפולטר',
+        'לרענן עדשות מים',
+        'לרענן חיידקים לזריעה (סבב 1)',
+        'לרענן חיידקים לזריעה (סבב 2 – למחרת)',
+        'להכין ארלנמיירים עם הוגלנד ולשלוח לאוטוקלאב',
+        'לרשום על ארלנמיירים (ארלנמייר לצמח וארלנמייר לבקטריה)'
+      ],
+      'יום 10': [
+        'להזמין צלחות',
+        'לייבש צלחות',
+        'לרשום על צלחות',
+        'לשלוח מבחנות קטנות לאוטוקלאב',
+        'להכין מבחנות קטנות עם PBS מפולטר',
+        'להכין מבחנות 50 מ״ל עם PBS מפולטר',
+        'להכין ארלנמייר עם מדיום הוגלנד 25% ולשלוח לאוטוקלאב'
+      ],
+      'יום 13': [
+        'להזמין צלחות',
+        'לייבש צלחות',
+        'לרשום על צלחות',
+        'לשלוח מבחנות קטנות לאוטוקלאב',
+        'להכין מבחנות קטנות עם PBS מפולטר',
+        'להכין מבחנות 50 מ״ל עם PBS מפולטר',
+        'לרשום מבחנות 50 מ״ל לצורך איסוף ביום 13 (exud, filtered exud, plant, filtered bact)'
+      ]
+    };
+
+    // =========================================================
+    // TAB NAVIGATION
+    // =========================================================
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const target = btn.dataset.tab;
+        ['results', 'calc', 'todo'].forEach(t => {
+          document.getElementById('tab-' + t).classList.toggle('hidden', t !== target);
+        });
+      });
+    });
+
+    // =========================================================
+    // TAB 1: DATA LOADING, FILTERING & CHARTS
+    // =========================================================
+    const SAMPLE_DATA = [
+      { SET: '1', DATE: '22.10.26', TIME: 'T0', strand: 'A104', origin: 'plant', del: 1, ul: 614, ml: 20466.7 },
+      { SET: '2', DATE: '10.12.26', TIME: 'T0', strand: 'A104', origin: 'plant', del: 1, ul: 8, ml: 80 },
+      { SET: '3', DATE: '10.12.26', TIME: 'T0', strand: 'A104', origin: 'plant', del: 1, ul: 2, ml: 20 },
+      { SET: '1', DATE: '1.11.26', TIME: 'T10', strand: 'A104', origin: 'plant', del: 10, ul: 415, ml: 138333.3 },
+      { SET: '1', DATE: '4.11.26', TIME: 'T13', strand: 'A104', origin: 'plant', del: 10, ul: 78, ml: 26000 },
+      { SET: '2', DATE: '10.12.26', TIME: 'T0', strand: 'A104', origin: 'exudate', del: 10, ul: 110, ml: 1100000 },
+      { SET: '3', DATE: '10.12.26', TIME: 'T0', strand: 'A104', origin: 'exudate', del: 10, ul: 105, ml: 1050000 },
+      { SET: '1', DATE: '1.11.26', TIME: 'T10', strand: 'A104', origin: 'exudate', del: 1000, ul: 773, ml: 773000000 },
+      { SET: '1', DATE: '1.11.26', TIME: 'T10', strand: 'A104', origin: 'onlyBact', del: 1000, ul: 408, ml: 408000000 },
+      { SET: '1', DATE: '4.11.26', TIME: 'T13', strand: 'A104', origin: 'onlyBact', del: 1000, ul: 71, ml: 71000000 },
+      { SET: '2', DATE: '10.12.26', TIME: 'T0', strand: 'A116', origin: 'plant', del: 1, ul: 6, ml: 60 },
+      { SET: '3', DATE: '10.12.26', TIME: 'T0', strand: 'A116', origin: 'plant', del: 1, ul: 5, ml: 50 },
+      { SET: '2', DATE: '10.12.26', TIME: 'T10', strand: 'A116', origin: 'exudate', del: 1000, ul: 90, ml: 90000000 },
+      { SET: '3', DATE: '10.12.26', TIME: 'T10', strand: 'A116', origin: 'exudate', del: 1000, ul: 67, ml: 67000000 },
+      { SET: '2', DATE: '10.12.26', TIME: 'T13', strand: 'A116', origin: 'exudate', del: 1000, ul: 102, ml: 102000000 },
+      { SET: '3', DATE: '10.12.26', TIME: 'T13', strand: 'A116', origin: 'exudate', del: 1000, ul: 75, ml: 75000000 },
+      { SET: '4', DATE: '10.12.26', TIME: 'T0', strand: 'A84', origin: 'plant', del: 1, ul: 11, ml: 110 },
+      { SET: '5', DATE: '10.12.26', TIME: 'T0', strand: 'A84', origin: 'plant', del: 1, ul: 11, ml: 110 },
+      { SET: '4', DATE: '10.12.26', TIME: 'T0', strand: 'A84', origin: 'exudate', del: 10, ul: 86, ml: 860000 },
+      { SET: '5', DATE: '10.12.26', TIME: 'T0', strand: 'A84', origin: 'exudate', del: 10, ul: 96, ml: 960000 },
+      { SET: '2', DATE: '10.12.26', TIME: 'T10', strand: 'A28', origin: 'exudate', del: 10000, ul: 250, ml: 2500000000 },
+      { SET: '3', DATE: '10.12.26', TIME: 'T10', strand: 'A28', origin: 'exudate', del: 10000, ul: 220, ml: 2200000000 },
+      { SET: '2+3', DATE: '10.12.26', TIME: 'T10', strand: 'A28', origin: 'onlyBact', del: 1000, ul: 310, ml: 310000000 },
+      { SET: '2+3', DATE: '10.12.26', TIME: 'T13', strand: 'A28', origin: 'onlyBact', del: 1000, ul: 58, ml: 58000000 }
+    ];
+
+    let versions = [];
+    let currentRows = [];
+    let currentChart = null;
+    let chartMode = 'separate_set';
+
+    const ORIGIN_COLORS = {
+      plant: '#66c2a5',
+      exudate: '#fc8d62',
+      onlyBact: '#8da0cb'
+    };
+
+    function makeHatchPattern(baseColor, timeKey) {
+      const c = document.createElement('canvas');
+      c.width = 12; c.height = 12;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseColor;
+      ctx.globalAlpha = timeKey === 'T0' ? 0.45 : (timeKey === 'T10' ? 0.78 : 1.0);
+      ctx.fillRect(0, 0, 12, 12);
+      ctx.globalAlpha = 0.65;
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.4;
+      if (timeKey === 'T10') {
+        ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(12, 0); ctx.stroke();
+      } else if (timeKey === 'T13') {
+        ctx.beginPath();
+        ctx.moveTo(0, 12); ctx.lineTo(12, 0);
+        ctx.moveTo(0, 0); ctx.lineTo(12, 12);
+        ctx.stroke();
+      }
+      return ctx.createPattern(c, 'repeat');
+    }
+
+    function normalizeOrigin(val) {
+      const s = String(val || '').trim().toLowerCase();
+      if (s === 'plant') return 'plant';
+      if (s === 'exudate') return 'exudate';
+      if (s === 'onlybact') return 'onlyBact';
+      return String(val || '').trim();
+    }
+
+    function parseSheetRows(jsonRows) {
+      return jsonRows.map(r => {
+        const keys = Object.keys(r);
+        const get = (candidates) => {
+          for (const k of keys) {
+            if (candidates.some(c => k.trim().toLowerCase() === c.toLowerCase())) return r[k];
+          }
+          return '';
+        };
+        const rawMl = get(['bact in 100ml', 'bact_100ml', 'ml']);
+        const rawUl = get(['bact in 100ul', 'bact_100ul', 'ul']);
+        const mlNum = Number(rawMl);
+        const ulNum = Number(rawUl);
+        return {
+          SET: String(get(['SET', 'set']) || '').trim(),
+          DATE: String(get(['DATE', 'date']) || '').trim(),
+          TIME: String(get(['TIME', 'time']) || '').trim(),
+          strand: String(get(['strand', 'strain']) || '').trim(),
+          origin: normalizeOrigin(get(['sample origin', 'origin'])),
+          del: get(['del:', 'del']),
+          ul: isNaN(ulNum) ? rawUl : ulNum,
+          ml: (!isNaN(mlNum) && mlNum > 0) ? mlNum : NaN
+        };
+      }).filter(r => r.strand && r.origin && r.TIME);
+    }
+
+    function loadVersionSheet(vIdx, sheetName) {
+      const v = versions[vIdx];
+      if (!v) return;
+      if (v.isSample) {
+        currentRows = SAMPLE_DATA.slice();
+      } else {
+        const ws = v.workbook.Sheets[sheetName];
+        const json = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        currentRows = parseSheetRows(json);
+      }
+      populateFilters();
+      renderChartAndTable();
+    }
+
+    function addWorkbook(name, workbook, isSample = false) {
+      versions.push({ name, workbook, isSample });
+      const vSel = document.getElementById('versionSelect');
+      const opt = document.createElement('option');
+      opt.value = versions.length - 1;
+      opt.textContent = `v${versions.length}: ${name}`;
+      vSel.appendChild(opt);
+      vSel.value = versions.length - 1;
+
+      const sSel = document.getElementById('sheetSelect');
+      sSel.innerHTML = '';
+      const sheets = isSample ? ['Sample CFU'] : workbook.SheetNames;
+      sheets.forEach(sn => {
+        const o = document.createElement('option');
+        o.value = sn; o.textContent = sn;
+        sSel.appendChild(o);
+      });
+      loadVersionSheet(versions.length - 1, sheets[0]);
+      document.getElementById('dataStatus').textContent = `נטען: ${name} (${currentRows.length} שורות)`;
+    }
+
+    async function initDefaultExcel() {
+      try {
+        const res = await fetch('./CFU.xlsx');
+        if (!res.ok) throw new Error('Not found');
+        const buf = await res.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        addWorkbook('CFU.xlsx (ברירת מחדל)', wb, false);
+      } catch (err) {
+        addWorkbook('נתוני דוגמה (העלה CFU.xlsx)', null, true);
+      }
+    }
+
+    document.getElementById('fileInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      addWorkbook(file.name, wb, false);
+    });
+
+    document.getElementById('versionSelect').addEventListener('change', (e) => {
+      const vIdx = Number(e.target.value);
+      const v = versions[vIdx];
+      const sSel = document.getElementById('sheetSelect');
+      sSel.innerHTML = '';
+      const sheets = v.isSample ? ['Sample CFU'] : v.workbook.SheetNames;
+      sheets.forEach(sn => {
+        const o = document.createElement('option');
+        o.value = sn; o.textContent = sn;
+        sSel.appendChild(o);
+      });
+      loadVersionSheet(vIdx, sheets[0]);
+    });
+
+    document.getElementById('sheetSelect').addEventListener('change', (e) => {
+      loadVersionSheet(Number(document.getElementById('versionSelect').value), e.target.value);
+    });
+
+    function fillSelect(id, values) {
+      const sel = document.getElementById(id);
+      sel.innerHTML = '';
+      values.forEach(v => {
+        const o = document.createElement('option');
+        o.value = v; o.textContent = v;
+        sel.appendChild(o);
+      });
+    }
+
+    function populateFilters() {
+      const unique = (arr) => [...new Set(arr.filter(Boolean))].sort();
+      fillSelect('filterStrain', unique(currentRows.map(r => r.strand)));
+      fillSelect('filterOrigin', ['plant', 'exudate', 'onlyBact'].filter(o => currentRows.some(r => r.origin === o)));
+      fillSelect('filterTime', ['T0', 'T10', 'T13'].filter(t => currentRows.some(r => r.TIME === t)));
+      fillSelect('filterSet', unique(currentRows.map(r => r.SET)));
+    }
+
+    function getSelected(id) {
+      return [...document.getElementById(id).selectedOptions].map(o => o.value);
+    }
+
+    function getFilteredRows() {
+      const sStr = getSelected('filterStrain');
+      const sOrg = getSelected('filterOrigin');
+      const sTim = getSelected('filterTime');
+      const sSet = getSelected('filterSet');
+      return currentRows.filter(r =>
+        (!sStr.length || sStr.includes(r.strand)) &&
+        (!sOrg.length || sOrg.includes(r.origin)) &&
+        (!sTim.length || sTim.includes(r.TIME)) &&
+        (!sSet.length || sSet.includes(r.SET))
+      );
+    }
+
+    ['filterStrain', 'filterOrigin', 'filterTime', 'filterSet'].forEach(id => {
+      document.getElementById(id).addEventListener('change', renderChartAndTable);
+    });
+
+    document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+      ['filterStrain', 'filterOrigin', 'filterTime', 'filterSet'].forEach(id => {
+        [...document.getElementById(id).options].forEach(o => o.selected = false);
+      });
+      renderChartAndTable();
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        chartMode = btn.dataset.mode;
+        renderChartAndTable();
+      });
+    });
+
+    function median(arr) {
+      const s = arr.slice().sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    }
+
+    function renderChartAndTable() {
+      const filtered = getFilteredRows();
+      document.getElementById('rowCountBadge').textContent = `${filtered.length} שורות`;
+      const tbody = document.getElementById('dataTableBody');
+      tbody.innerHTML = filtered.slice(0, 200).map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2 font-semibold">${r.SET}</td>
+          <td class="p-2">${r.DATE}</td>
+          <td class="p-2">${r.TIME}</td>
+          <td class="p-2 font-bold text-slate-800">${r.strand}</td>
+          <td class="p-2">${r.origin}</td>
+          <td class="p-2">${r.del}</td>
+          <td class="p-2">${r.ul}</td>
+          <td class="p-2 font-mono">${isNaN(r.ml) ? 'smear/NA' : Math.round(r.ml).toLocaleString()}</td>
+        </tr>
+      `).join('');
+
+      const valid = filtered.filter(r => !isNaN(r.ml) && r.ml > 0);
+      if (currentChart) currentChart.destroy();
+      const ctx = document.getElementById('mainChart').getContext('2d');
+
+      if (chartMode === 'separate_set') {
+        document.getElementById('chartTitle').textContent = 'ספירות חיידקים (bact in 100 mL, סקאלה לוגריתמית) — עמודה נפרדת לכל SET';
+        const map = new Map();
+        valid.forEach(r => {
+          const key = `${r.strand}|${r.origin}|${r.TIME}|${r.SET}`;
+          if (!map.has(key)) map.set(key, { ...r, vals: [] });
+          map.get(key).vals.push(r.ml);
+        });
+        const items = [...map.values()].map(g => ({ ...g, val: median(g.vals) }));
+        const origOrder = { plant: 0, exudate: 1, onlyBact: 2 };
+        const timeOrder = { T0: 0, T10: 1, T13: 2 };
+        items.sort((a, b) =>
+          a.strand.localeCompare(b.strand) ||
+          (origOrder[a.origin] ?? 9) - (origOrder[b.origin] ?? 9) ||
+          (timeOrder[a.TIME] ?? 9) - (timeOrder[b.TIME] ?? 9) ||
+          a.SET.localeCompare(b.SET)
+        );
+
+        currentChart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: items.map(i => `${i.strand} | ${i.TIME} | S${i.SET}`),
+            datasets: [{
+              label: 'bact in 100 mL',
+              data: items.map(i => i.val),
+              backgroundColor: items.map(i => makeHatchPattern(ORIGIN_COLORS[i.origin] || '#94a3b8', i.TIME)),
+              borderColor: '#1e293b',
+              borderWidth: 0.8
+            }]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: {
+              y: { type: 'logarithmic', min: 10, title: { display: true, text: 'Bacteria in 100 mL (log scale)' } },
+              x: { ticks: { maxRotation: 75, minRotation: 45, font: { size: 9 } } }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (c) => {
+                    const it = items[c[0].dataIndex];
+                    return `${it.strand} — ${it.origin} — ${it.TIME} — SET ${it.SET}`;
+                  },
+                  label: (c) => `חציון: ${Math.round(c.raw).toLocaleString()} חיידקים / 100 mL`
+                }
+              }
+            }
+          }
+        });
+      } else if (chartMode === 'median_origin') {
+        document.getElementById('chartTitle').textContent = 'חציון ספירות חיידקים לפי זן ומקור דגימה (סקאלה לוגריתמית)';
+        const strains = [...new Set(valid.map(r => r.strand))].sort();
+        const origins = ['plant', 'exudate', 'onlyBact'].filter(o => valid.some(r => r.origin === o));
+        currentChart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: strains,
+            datasets: origins.map(o => ({
+              label: o,
+              backgroundColor: ORIGIN_COLORS[o],
+              data: strains.map(st => {
+                const arr = valid.filter(r => r.strand === st && r.origin === o).map(r => r.ml);
+                return arr.length ? median(arr) : null;
+              })
+            }))
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: { y: { type: 'logarithmic', min: 10, title: { display: true, text: 'Median bact in 100 mL' } } }
+          }
+        });
+      } else {
+        document.getElementById('chartTitle').textContent = 'דינמיקה לאורך זמן (T0 → T10 → T13) לפי מקור דגימה';
+        const times = ['T0', 'T10', 'T13'];
+        const origins = ['plant', 'exudate', 'onlyBact'].filter(o => valid.some(r => r.origin === o));
+        currentChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: times,
+            datasets: origins.map(o => ({
+              label: o,
+              borderColor: ORIGIN_COLORS[o],
+              backgroundColor: ORIGIN_COLORS[o],
+              tension: 0.2,
+              fill: false,
+              borderWidth: 3,
+              pointRadius: 6,
+              data: times.map(t => {
+                const arr = valid.filter(r => r.origin === o && r.TIME === t).map(r => r.ml);
+                return arr.length ? median(arr) : null;
+              })
+            }))
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: { y: { type: 'logarithmic', min: 10, title: { display: true, text: 'Median bact in 100 mL' } } }
+          }
+        });
+      }
+    }
+
+    document.getElementById('exportPngBtn').addEventListener('click', () => {
+      if (!currentChart) return;
+      const a = document.createElement('a');
+      a.href = currentChart.toBase64Image();
+      a.download = 'cfu_chart.png';
+      a.click();
+    });
+
+    document.getElementById('exportCsvBtn').addEventListener('click', () => {
+      const rows = getFilteredRows();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Filtered_CFU');
+      XLSX.writeFile(wb, 'filtered_cfu.csv');
+    });
+
+    // =========================================================
+    // TAB 2: DILUTION & BACK-CALIBRATION CALCULATORS
+    // =========================================================
+    document.getElementById('runDilutionBtn').addEventListener('click', () => {
+      const del = Number(document.getElementById('calcDel').value);
+      const cfu = Number(document.getElementById('calcCfu').value);
+      const testOd = Number(document.getElementById('calcTestOd').value);
+      const currOd = Number(document.getElementById('calcCurrOd').value);
+      const targetTotal = Number(document.getElementById('calcTargetTotal').value);
+      const minVol = Number(document.getElementById('calcMinVol').value);
+
+      const bactPerMlAtTest = cfu * Math.pow(10, del) * 10;
+      const bactPerMlNow = bactPerMlAtTest * (currOd / testOd);
+      let tubes = 0;
+      let volUl = (targetTotal / bactPerMlNow) * 1000;
+      while (volUl < minVol && tubes < 12) {
+        volUl *= 10;
+        tubes++;
+      }
+      document.getElementById('dilutionResult').innerHTML = `
+        <div><strong>ריכוז נוכחי מוערך:</strong> ${bactPerMlNow.toExponential(2)} חיידקים/mL</div>
+        <div><strong>מספר מבחנות מיהול 1:10 נדרש:</strong> ${tubes} מבחנות (100 µL + 900 µL PBS)</div>
+        <div class="p-2.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 font-bold">
+          נפח זריעה סופי מהמבחנה האחרונה (Inoculum Vol): ${volUl.toFixed(1)} µL
+        </div>
+      `;
+    });
+
+    document.getElementById('runBackCalBtn').addEventListener('click', () => {
+      const oldDel = Number(document.getElementById('bcOldDel').value);
+      const oldCfu = Number(document.getElementById('bcOldCfu').value);
+      const r1 = Number(document.getElementById('bcRep1').value);
+      const r2 = Number(document.getElementById('bcRep2').value);
+      const avg = (r1 + r2) / 2;
+      const factor = avg / 100;
+      const newCfu = oldCfu * factor;
+      document.getElementById('backCalResult').innerHTML = `
+        <div><strong>ממוצע מושבות שנספר:</strong> ${avg.toFixed(1)} CFU</div>
+        <div><strong>פקטור תיקון מול יעד 100:</strong> ×${factor.toFixed(2)}</div>
+        <div class="p-2.5 rounded-lg bg-slate-200/70 font-bold">
+          ערכים מומלצים לעדכון באקסל: Del = 10^${oldDel}, CFU = ${Math.round(newCfu)}
+        </div>
+      `;
+    });
+
+    // =========================================================
+    // TAB 3: MULTI-EXPERIMENT TODO LIST (TODO.xlsx + localStorage)
+    // =========================================================
+    let experiments = []; // [{ id, name, startDate, tasks: [{ day, task, done }] }]
+    let activeExpId = null;
+
+    function setTodoStatus(text, colorClass) {
+      const b = document.getElementById('todoStatusBadge');
+      b.textContent = text;
+      b.className = `text-xs font-semibold px-3 py-1.5 rounded-full border ${colorClass}`;
+    }
+
+    function addDays(dateStr, days) {
+      if (!dateStr) return '';
+      const d = new Date(dateStr + 'T00:00:00');
+      d.setDate(d.getDate() + days);
+      return d.toLocaleDateString('he-IL');
+    }
+
+    function saveTodoLocal() {
+      localStorage.setItem(TODO_STORAGE_KEY, JSON.stringify(experiments));
+    }
+
+    function loadTodoLocal() {
+      try {
+        const raw = localStorage.getItem(TODO_STORAGE_KEY);
+        if (raw) {
+          experiments = JSON.parse(raw);
+          return experiments.length > 0;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    function parseTodoWorkbook(wb, sourceLabel) {
+      const loaded = [];
+      wb.SheetNames.forEach((sheetName, idx) => {
+        const ws = wb.Sheets[sheetName];
+        const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        if (!rows.length) return;
+        const startDate = String(rows[0].startDate || rows[0].StartDate || new Date().toISOString().slice(0, 10)).trim();
+        const tasks = rows
+          .filter(r => r.day && r.task)
+          .map(r => ({
+            day: String(r.day).trim(),
+            task: String(r.task).trim(),
+            done: r.done === true || String(r.done).trim().toLowerCase() === 'true'
+          }));
+        if (tasks.length) {
+          loaded.push({ id: `exp_xl_${idx}_${Date.now()}`, name: sheetName, startDate, tasks });
+        }
+      });
+      if (loaded.length) {
+        experiments = loaded;
+        activeExpId = experiments[0].id;
+        saveTodoLocal();
+        setTodoStatus(`נטען מ-${sourceLabel} (${experiments.length} ניסויים)`, 'bg-emerald-50 text-emerald-800 border-emerald-200');
+        renderTodoUI();
+      }
+    }
+
+    async function initDefaultTodoExcel() {
+      try {
+        const res = await fetch('./TODO.xlsx');
+        if (!res.ok) throw new Error('Not found');
+        const buf = await res.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        parseTodoWorkbook(wb, 'TODO.xlsx');
+      } catch (err) {
+        if (loadTodoLocal()) {
+          activeExpId = experiments[0].id;
+          setTodoStatus('נטען מהזיכרון המקומי (localStorage)', 'bg-amber-50 text-amber-800 border-amber-200');
+          renderTodoUI();
+        } else {
+          setTodoStatus('לא נמצא TODO.xlsx — צור ניסוי חדש', 'bg-slate-100 text-slate-700 border-slate-200');
+          renderTodoUI();
+        }
+      }
+    }
+
+    document.getElementById('todoFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      parseTodoWorkbook(wb, file.name);
+    });
+
+    document.getElementById('exportTodoExcelBtn').addEventListener('click', () => {
+      if (!experiments.length) {
+        alert('אין ניסויים לייצוא.');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+      experiments.forEach(exp => {
+        const safeName = exp.name.replace(/[\\/?*[\]:]/g, '_').slice(0, 31) || 'Experiment';
+        const rows = exp.tasks.map(t => ({
+          startDate: exp.startDate,
+          day: t.day,
+          task: t.task,
+          done: !!t.done
+        }));
+        const ws = XLSX.utils.json_to_sheet(rows);
+        XLSX.utils.book_append_sheet(wb, ws, safeName);
+      });
+      XLSX.writeFile(wb, 'TODO.xlsx');
+      setTodoStatus('יוצא קובץ TODO.xlsx מעודכן — העלי אותו ל-GitHub לשיתוף', 'bg-teal-50 text-teal-800 border-teal-200');
+    });
+
+    function createExperiment(name, startDate) {
+      const tasks = [];
+      Object.entries(DAY_TEMPLATES).forEach(([day, list]) => {
+        list.forEach(task => tasks.push({ day, task, done: false }));
+      });
+      const exp = { id: 'exp_' + Date.now(), name, startDate, tasks };
+      experiments.push(exp);
+      activeExpId = exp.id;
+      saveTodoLocal();
+      renderTodoUI();
+    }
+
+    document.getElementById('addExpBtn').addEventListener('click', () => {
+      const name = document.getElementById('newExpName').value.trim() || `ניסוי_${experiments.length + 1}`;
+      const startDate = document.getElementById('newExpDate').value || new Date().toISOString().slice(0, 10);
+      createExperiment(name, startDate);
+      document.getElementById('newExpName').value = '';
+    });
+
+    document.getElementById('deleteExpBtn').addEventListener('click', () => {
+      if (!activeExpId) return;
+      if (!confirm('למחוק את הניסוי הזה?')) return;
+      experiments = experiments.filter(e => e.id !== activeExpId);
+      activeExpId = experiments[0]?.id || null;
+      saveTodoLocal();
+      renderTodoUI();
+    });
+
+    function renderTodoUI() {
+      const tabsCont = document.getElementById('expTabsContainer');
+      tabsCont.innerHTML = '';
+
+      if (experiments.length === 0) {
+        tabsCont.innerHTML = '<span class="text-sm text-slate-500">אין ניסויים פעילים עדיין. הוסיפי ניסוי חדש למעלה או העלי TODO.xlsx.</span>';
+        document.getElementById('deleteExpBtn').classList.add('hidden');
+        document.getElementById('expOverviewCard').classList.add('hidden');
+        document.getElementById('todoDaysGrid').innerHTML = '';
+        return;
+      }
+
+      if (!activeExpId || !experiments.some(e => e.id === activeExpId)) {
+        activeExpId = experiments[0].id;
+      }
+
+      experiments.forEach(exp => {
+        const btn = document.createElement('button');
+        btn.className = `px-3.5 py-1.5 text-sm font-semibold rounded-lg border transition ${
+          exp.id === activeExpId ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+        }`;
+        btn.textContent = exp.name;
+        btn.onclick = () => { activeExpId = exp.id; renderTodoUI(); };
+        tabsCont.appendChild(btn);
+      });
+
+      document.getElementById('deleteExpBtn').classList.remove('hidden');
+      const exp = experiments.find(e => e.id === activeExpId);
+      const total = exp.tasks.length;
+      const doneCount = exp.tasks.filter(t => t.done).length;
+      const pct = total ? Math.round((doneCount / total) * 100) : 0;
+
+      document.getElementById('expOverviewCard').classList.remove('hidden');
+      document.getElementById('activeExpTitle').textContent = exp.name;
+      document.getElementById('activeExpDates').textContent =
+        `יום 0: ${addDays(exp.startDate, 0)}  |  יום 10: ${addDays(exp.startDate, 10)}  |  יום 13: ${addDays(exp.startDate, 13)}`;
+      document.getElementById('activeExpPct').textContent = `${doneCount}/${total} (${pct}%)`;
+      document.getElementById('activeExpBar').style.width = pct + '%';
+
+      const grid = document.getElementById('todoDaysGrid');
+      grid.innerHTML = '';
+      const dayOffsets = { 'יום 0': 0, 'יום 10': 10, 'יום 13': 13 };
+
+      ['יום 0', 'יום 10', 'יום 13'].forEach(day => {
+        const dTasks = exp.tasks.filter(t => t.day === day);
+        const dDone = dTasks.filter(t => t.done).length;
+        const card = document.createElement('div');
+        card.className = 'card p-4 flex flex-col gap-3';
+        card.innerHTML = `
+          <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+            <div>
+              <h3 class="font-bold text-slate-900">${day}</h3>
+              <p class="text-xs text-slate-500">${addDays(exp.startDate, dayOffsets[day])}</p>
+            </div>
+            <span class="text-xs font-bold px-2 py-1 rounded-full bg-slate-100 text-slate-700">${dDone}/${dTasks.length}</span>
+          </div>
+          <div class="space-y-2"></div>
+        `;
+        const list = card.querySelector('.space-y-2');
+        dTasks.forEach(t => {
+          const row = document.createElement('label');
+          row.className = `flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition text-sm ${
+            t.done ? 'bg-emerald-50/60 border-emerald-200 text-slate-500 line-through' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
+          }`;
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = !!t.done;
+          cb.className = 'mt-0.5 w-4 h-4 accent-teal-700';
+          cb.addEventListener('change', () => {
+            t.done = cb.checked;
+            saveTodoLocal();
+            renderTodoUI();
+          });
+          const span = document.createElement('span');
+          span.textContent = t.task;
+          row.appendChild(cb);
+          row.appendChild(span);
+          list.appendChild(row);
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    document.getElementById('newExpDate').value = new Date().toISOString().slice(0, 10);
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initDefaultExcel();
+      initDefaultTodoExcel();
+    });
+  </script>
+</body>
+</html>
