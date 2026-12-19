@@ -25,7 +25,7 @@
     <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
       <div>
         <h1 class="text-xl font-bold text-slate-900">מעבדת צמח–חיידק (Lemna japonica) — לוח בקרה</h1>
-        <p class="text-xs text-slate-500">טעינת נתוני CFU.xlsx ו-TODO.xlsx, גרפים לפי SET וזמנים, מחשבון דילולים וכיול</p>
+        <p class="text-xs text-slate-500">טעינת CFU.xlsx, Calibration.xlsx ו-TODO.xlsx — גרפים לפי SET וזמנים, מחשבון דילולים וכיול</p>
       </div>
       <nav class="flex flex-wrap gap-2">
         <button class="tab-btn active px-4 py-2 text-sm font-semibold rounded-lg border border-slate-300 transition" data-tab="results">תוצאות ניסוי וגרפים</button>
@@ -136,7 +136,23 @@
     </section>
 
     <!-- ==================== TAB 2: DILUTION & BACK-CALIBRATION ==================== -->
-    <section id="tab-calc" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <section id="tab-calc" class="hidden space-y-6">
+      <!-- Calibration.xlsx loader bar -->
+      <div class="card p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="text-sm font-semibold text-slate-700">בחר זן חיידק (מתוך Calibration.xlsx):</label>
+          <select id="calStrainSelect" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white min-w-[160px]"></select>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="calStatusBadge" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">טוען Calibration.xlsx...</span>
+          <label class="cursor-pointer text-xs font-semibold px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 transition">
+            <span>העלאת Calibration.xlsx</span>
+            <input id="calFileInput" type="file" accept=".xlsx,.xls" class="hidden" />
+          </label>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <!-- Dilution Prep -->
       <div class="card p-5 space-y-4">
         <h2 class="text-lg font-bold text-slate-900">מחשבון מיהולים לזריעה (מינימום מבחנות 1:10)</h2>
@@ -193,6 +209,28 @@
         </div>
         <button id="runBackCalBtn" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2.5 rounded-lg transition">חשב פקטור תיקון וערכים חדשים</button>
         <div id="backCalResult" class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm space-y-2"></div>
+      </div>
+      </div>
+
+      <!-- Full Calibration Table -->
+      <div class="card p-4 overflow-x-auto">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-bold text-slate-800">טבלת כיול מלאה (לחצי על זן כדי לטעון אותו למחשבון)</h3>
+          <span id="calCountBadge" class="text-xs text-slate-500">17 זנים</span>
+        </div>
+        <table class="w-full text-xs text-right border-collapse">
+          <thead class="bg-slate-100 text-slate-700 border-b border-slate-200">
+            <tr>
+              <th class="p-2">BACTERIA</th>
+              <th class="p-2">Del: 10^x</th>
+              <th class="p-2">CFU (100 µL)</th>
+              <th class="p-2">Bact / mL</th>
+              <th class="p-2">Test OD</th>
+              <th class="p-2">Wanted OD (10^6/mL)</th>
+            </tr>
+          </thead>
+          <tbody id="calTableBody" class="divide-y divide-slate-100"></tbody>
+        </table>
       </div>
     </section>
 
@@ -932,9 +970,234 @@
 
     document.getElementById('newExpDate').value = new Date().toISOString().slice(0, 10);
 
+    // =========================================================
+    // CALIBRATION.XLSX INTEGRATION (17 STRAINS)
+    // =========================================================
+    const DEFAULT_CALIBRATION = [
+  {
+    "bacteria": "CFR 129",
+    "del": 4,
+    "cfu": 1120.0,
+    "bactPerMl": 112000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.004464285714285714
+  },
+  {
+    "bacteria": "CFR 221",
+    "del": 4,
+    "cfu": 615.0,
+    "bactPerMl": 61500000.0,
+    "testOd": 0.09,
+    "wantedOd": 0.0014634146341463415
+  },
+  {
+    "bacteria": "CFR 303",
+    "del": 4,
+    "cfu": 2000.0,
+    "bactPerMl": 200000000.0,
+    "testOd": 0.43,
+    "wantedOd": 0.00215
+  },
+  {
+    "bacteria": "CFR 381",
+    "del": 4,
+    "cfu": 3.0,
+    "bactPerMl": 300000.0,
+    "testOd": 0.5,
+    "wantedOd": 1.6666666666666667
+  },
+  {
+    "bacteria": "CFR 52",
+    "del": 6,
+    "cfu": 124.0,
+    "bactPerMl": 1240000000.0,
+    "testOd": 0.35,
+    "wantedOd": 0.000282258064516129
+  },
+  {
+    "bacteria": "EIN 211",
+    "del": 3,
+    "cfu": 83.0,
+    "bactPerMl": 830000.0,
+    "testOd": 0.03,
+    "wantedOd": 0.03614457831325301
+  },
+  {
+    "bacteria": "EIN 94",
+    "del": 4,
+    "cfu": 90.0,
+    "bactPerMl": 9000000.0,
+    "testOd": 0.04,
+    "wantedOd": 0.0044444444444444444
+  },
+  {
+    "bacteria": "NIM59",
+    "del": 5,
+    "cfu": 40.0,
+    "bactPerMl": 40000000.0,
+    "testOd": 0.38,
+    "wantedOd": 0.009500000000000001
+  },
+  {
+    "bacteria": "A104",
+    "del": 7,
+    "cfu": 42.0,
+    "bactPerMl": 4200000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.00011904761904761905
+  },
+  {
+    "bacteria": "A216",
+    "del": 6,
+    "cfu": 88.0,
+    "bactPerMl": 880000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.0005681818181818182
+  },
+  {
+    "bacteria": "A116",
+    "del": 5,
+    "cfu": 916.0,
+    "bactPerMl": 916000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.0005458515283842794
+  },
+  {
+    "bacteria": "A209",
+    "del": 6,
+    "cfu": 17.0,
+    "bactPerMl": 170000000.0,
+    "testOd": 0.49,
+    "wantedOd": 0.0028823529411764704
+  },
+  {
+    "bacteria": "A244",
+    "del": 3,
+    "cfu": 700.0,
+    "bactPerMl": 7000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.07142857142857142
+  },
+  {
+    "bacteria": "A252",
+    "del": 6,
+    "cfu": 233.0,
+    "bactPerMl": 2330000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.00021459227467811158
+  },
+  {
+    "bacteria": "A28",
+    "del": 6,
+    "cfu": 142.0,
+    "bactPerMl": 1420000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.00035211267605633805
+  },
+  {
+    "bacteria": "A55",
+    "del": 6,
+    "cfu": 168.0,
+    "bactPerMl": 1680000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.00029761904761904765
+  },
+  {
+    "bacteria": "A84",
+    "del": 6,
+    "cfu": 80.0,
+    "bactPerMl": 800000000.0,
+    "testOd": 0.5,
+    "wantedOd": 0.000625
+  }
+];
+    let calibrationData = DEFAULT_CALIBRATION.slice();
+
+    function renderCalibrationUI() {
+      const sel = document.getElementById('calStrainSelect');
+      const tbody = document.getElementById('calTableBody');
+      const badge = document.getElementById('calCountBadge');
+      if (!sel || !tbody) return;
+      sel.innerHTML = '';
+      calibrationData.forEach((row, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.textContent = row.bacteria;
+        sel.appendChild(opt);
+      });
+      if (badge) badge.textContent = `${calibrationData.length} זנים`;
+      tbody.innerHTML = calibrationData.map((r, idx) => `
+        <tr class="hover:bg-teal-50 cursor-pointer transition" onclick="selectCalStrain(${idx})">
+          <td class="p-2 font-bold text-slate-900">${r.bacteria}</td>
+          <td class="p-2">${r.del}</td>
+          <td class="p-2">${r.cfu}</td>
+          <td class="p-2 font-mono">${Math.round(r.bactPerMl).toLocaleString()}</td>
+          <td class="p-2">${r.testOd}</td>
+          <td class="p-2 font-mono">${r.wantedOd ? r.wantedOd.toFixed(6) : ''}</td>
+        </tr>
+      `).join('');
+      if (calibrationData.length) selectCalStrain(0);
+    }
+
+    window.selectCalStrain = function(idx) {
+      const r = calibrationData[idx];
+      if (!r) return;
+      document.getElementById('calStrainSelect').value = idx;
+      document.getElementById('calcDel').value = r.del;
+      document.getElementById('calcCfu').value = r.cfu;
+      document.getElementById('calcTestOd').value = r.testOd;
+      document.getElementById('bcOldDel').value = r.del;
+      document.getElementById('bcOldCfu').value = r.cfu;
+    };
+
+    document.getElementById('calStrainSelect').addEventListener('change', (e) => {
+      selectCalStrain(Number(e.target.value));
+    });
+
+    function parseCalibrationWorkbook(wb, label) {
+      const sheetName = wb.SheetNames[0];
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+      const parsed = rows.filter(r => r['BACTERIA']).map(r => ({
+        bacteria: String(r['BACTERIA']).trim(),
+        del: Number(r['Del: 10^x']) || 0,
+        cfu: Number(r['CFU (100 µL)']) || 0,
+        bactPerMl: Number(r['Bact / mL']) || 0,
+        testOd: Number(r['Test OD']) || 0.5,
+        wantedOd: Number(r['Wanted OD (10^6/mL)']) || 0
+      }));
+      if (parsed.length) {
+        calibrationData = parsed;
+        document.getElementById('calStatusBadge').textContent = `נטען מ-${label} (${parsed.length} זנים)`;
+        document.getElementById('calStatusBadge').className = 'text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200';
+        renderCalibrationUI();
+      }
+    }
+
+    async function initDefaultCalibrationExcel() {
+      try {
+        const res = await fetch('./Calibration.xlsx');
+        if (!res.ok) throw new Error('Not found');
+        const buf = await res.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        parseCalibrationWorkbook(wb, 'Calibration.xlsx');
+      } catch (err) {
+        document.getElementById('calStatusBadge').textContent = `נטענו נתוני כיול מובנים (${calibrationData.length} זנים)`;
+        renderCalibrationUI();
+      }
+    }
+
+    document.getElementById('calFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      parseCalibrationWorkbook(wb, file.name);
+    });
+
     window.addEventListener('DOMContentLoaded', () => {
       initDefaultExcel();
       initDefaultTodoExcel();
+      initDefaultCalibrationExcel();
     });
   </script>
 </body>
