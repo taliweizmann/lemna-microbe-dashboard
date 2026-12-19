@@ -34,7 +34,6 @@ The entire app runs client-side in the browser with no backend server required. 
 
 ## Repository Structure
 
-```text
 lemna-microbe-dashboard/
 ├── index.html   # Complete self-contained web application (HTML, CSS, JS)
 ├── CFU.xlsx     # Default lab dataset loaded automatically on GitHub Pages
