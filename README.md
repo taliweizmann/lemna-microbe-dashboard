@@ -40,3 +40,16 @@ lemna-microbe-dashboard/
 ├── CFU.xlsx     # Default lab dataset loaded automatically on GitHub Pages
 ├── TODO.xlsx    # Multi-experiment checklist workbook (one sheet per experiment)
 └── README.md    # Project documentation
+
+## Live Demo
+Open the dashboard directly in your browser via GitHub Pages:
+[https://taliweizmann.github.io/lemna-microbe-dashboard/](https://taliweizmann.github.io/lemna-microbe-dashboard/)
+
+## Tech Stack
+* **Frontend:** HTML5, Vanilla JavaScript (ES6+), CSS3
+* **Styling & UI:** [Tailwind CSS](https://tailwindcss.com/) (CDN)
+* **Data Visualization:** [Chart.js](https://www.chartjs.org/) (v4.4.4) with custom Canvas hatch patterns
+* **Excel / CSV Parsing:** [SheetJS (`xlsx`)](https://sheetjs.com/) (v0.20.3)
+* **Persistence:** Browser `localStorage`
+* **Hosting:** GitHub Pages
+
